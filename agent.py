@@ -1,9 +1,6 @@
 """The model designs a ring, the checker says what's wrong, the model fixes it. Repeat.
 
     python agent.py "a delicate size 6 engagement ring with a 1.5 ct stone"
-    python agent.py --dry-run "anything"    # fake model, no API needed
-
-Uses Anthropic if ANTHROPIC_API_KEY is set, otherwise OpenAI.
 """
 
 from __future__ import annotations
@@ -25,7 +22,7 @@ RUN_DIR = Path(__file__).parent / "run"
 
 
 def load_dotenv(path: Path = Path(__file__).parent / ".env") -> None:
-    # tiny .env reader so the key doesn't have to be exported in the shell
+    # env remderer
     if not path.exists():
         return
     for line in path.read_text().splitlines():
@@ -191,8 +188,8 @@ def feedback_message(result: dict, round_no: int) -> str:
     m = result["metrics"]
     if m:
         lines.append(
-            f"Measured: thinnest wall {m['min_wall_mm']} mm (structural wall "
-            f"{m['structural_wall_mm']} mm), stone {m['stone_diameter_mm']} mm, "
+            f"Measured: thinnest wall {m['min_wall_mm']} mm, band cross-section "
+            f"{m['band_area_mm2']} mm^2, stone {m['stone_diameter_mm']} mm, "
             f"finger clearance {m['finger_clearance_mm']} mm, head ratio {m['head_ratio']}, "
             f"weight {m['weight_g']} g."
         )

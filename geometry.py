@@ -116,6 +116,15 @@ def profile_wall_mm(p: dict, z: np.ndarray) -> np.ndarray:
     return outer - inner
 
 
+def profile_area_mm2(p: dict) -> float:
+    # Area of the band's cross-section, i.e. how much metal holds up the head.
+    # For a flat band it's just width x thickness, and it only ever goes up
+    # when the band gets wider or thicker.
+    h = p["band_width_mm"] / 2.0
+    z = np.linspace(-h, h, 2001)
+    return float(np.trapezoid(profile_wall_mm(p, z), z))
+
+
 def band_cross_section(r_in: float, width: float, thick: float, profile: str) -> np.ndarray:
     h = width / 2.0
     z = np.linspace(-h, h, PROFILE_POINTS)

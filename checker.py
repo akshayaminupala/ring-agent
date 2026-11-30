@@ -9,7 +9,8 @@ from __future__ import annotations
 import numpy as np
 import trimesh
 
-from geometry import EDGE_WALL_FRACTION, build_ring, pavilion_depth_mm, profile_wall_mm
+from geometry import (EDGE_WALL_FRACTION, build_ring, pavilion_depth_mm,
+                      profile_area_mm2, profile_wall_mm)
 
 # g/cm^3
 DENSITY_G_CM3 = {
@@ -71,6 +72,7 @@ def band_wall_stats(band: trimesh.Trimesh, p: dict, seed: int = 0) -> dict:
         "abs_min_ray_wall_mm": float(d.min()),
         "median_wall_mm": float(np.median(d)),
         "thin_width_fraction": float(np.mean(prof < WALL_FAIL)),
+        "thin_area_fraction": float(np.mean(d < WALL_FAIL)),
         "thin_at_edges": bool(profile_min < structural - 0.01),
     }
 
@@ -118,21 +120,32 @@ def check(raw_params: dict) -> dict:
     wall = band_wall_stats(band, p)
     w = wall["min_wall_mm"]
     edge_frac = EDGE_WALL_FRACTION[p["profile"]]
+    at_edges = wall["thin_at_edges"]
     where = (f"at the band's edges, where a {p['profile']} wall is {edge_frac:.0%} of "
-             f"band_thickness_mm" if wall["thin_at_edges"] else "across the band")
+             f"band_thickness_mm" if at_edges else "across the band")
+
+    # Only an edge lip can be fixed by a simple thickness number. If the thin
+    # spot is somewhere else, don't pretend I know the exact fix.
+    def how_to_fix(target):
+        if at_edges:
+            return (f"with this profile, band_thickness_mm must be at least "
+                    f"{target / edge_frac:.2f} mm, or use a profile with thicker edges")
+        return ("make the band wider, not deeper: a band much deeper than it is wide comes "
+                "to a sharp, thin ridge on top, and going deeper makes that ridge thinner")
+
     if w < WALL_FAIL:
         frac = wall["thin_width_fraction"]
         extent = (f"{frac:.0%} of the band's width is under {WALL_FAIL} mm"
                   if frac >= 0.01 else "the thin metal is a narrow lip right at the edge, "
                                        "which is where casting fills last")
+        if not at_edges:
+            extent = f"{wall['thin_area_fraction']:.0%} of the band's surface is under {WALL_FAIL} mm"
         add("fail", f"Thinnest band wall is {w:.2f} mm {where}. The minimum is {WALL_FAIL} mm, "
                     f"because metal this thin won't fill the mould; {extent}. "
-                    f"With this profile, band_thickness_mm must be at least "
-                    f"{WALL_FAIL / edge_frac:.2f} mm; or use a profile with thicker edges.")
+                    f"To fix it, {how_to_fix(WALL_FAIL)}.")
     elif w < WALL_WARN:
         add("warn", f"Thinnest band wall is {w:.2f} mm {where}. {WALL_WARN} mm or more is "
-                    f"recommended for durability (band_thickness_mm >= {WALL_WARN / edge_frac:.2f} "
-                    f"with this profile). It can still be cast.")
+                    f"recommended for durability ({how_to_fix(WALL_WARN)}). It can still be cast.")
 
     # band width
     bw = p["band_width_mm"]
@@ -161,17 +174,22 @@ def check(raw_params: dict) -> dict:
         add("warn", f"The stone's tip clears the finger by only {clr:.2f} mm; aim for "
                     f"{CLEARANCE_WARN} mm (head_height_mm >= {min_head:.2f}).")
 
-    # Is the head too heavy for the band? This uses the structural wall, not
-    # the edge lip. The lip barely carries any load, and if I used it here,
-    # half-round would fail with basically any real stone.
+    # Is the head too heavy for the band? I divide by the band's actual
+    # cross-section area. For a flat band that's exactly width x wall. I used
+    # to use width x the ray-measured wall, but on a tall, narrow half-round
+    # band the rays measure across the width, so a deeper band scored as weaker.
     sw = wall["structural_wall_mm"]
-    ratio = L["stone_d"] / (bw * sw) if bw * sw > 0 else float("inf")
+    area = profile_area_mm2(p)
+    ratio = L["stone_d"] / area if area > 0 else float("inf")
     if ratio > HEAD_RATIO_MAX:
         need = L["stone_d"] / HEAD_RATIO_MAX
-        add("fail", f"Head is too heavy for the shank: stone diameter / (band width x structural wall) "
-                    f"= {L['stone_d']:.2f} / ({bw:.2f} x {sw:.2f}) = {ratio:.2f}, limit {HEAD_RATIO_MAX}. "
-                    f"The shank will bend under the stone. Make band width x wall at least "
-                    f"{need:.2f} mm^2 (e.g. {bw:.2f} wide needs a {need/bw:.2f} mm structural wall).")
+        # area grows in proportion to thickness, so this is the exact thickness needed
+        need_t = p["band_thickness_mm"] * need / area
+        add("fail", f"Head is too heavy for the shank: stone diameter / band cross-section area "
+                    f"= {L['stone_d']:.2f} / {area:.2f} mm^2 = {ratio:.2f}, limit {HEAD_RATIO_MAX}. "
+                    f"The shank will bend under the stone. The band needs at least {need:.2f} mm^2 "
+                    f"of metal in cross-section: at {bw:.2f} mm wide with this profile that means "
+                    f"band_thickness_mm >= {need_t:.2f}, or make the band wider.")
 
     vol_mm3 = float(abs(ring.volume))
     weight_g = vol_mm3 / 1000.0 * DENSITY_G_CM3[p["metal"]]
@@ -188,6 +206,7 @@ def check(raw_params: dict) -> dict:
         "profile_min_wall_mm": round(wall["profile_min_wall_mm"], 3),
         "abs_min_ray_wall_mm": round(wall["abs_min_ray_wall_mm"], 3),
         "median_wall_mm": round(wall["median_wall_mm"], 3),
+        "band_area_mm2": round(area, 3),
         "head_ratio": round(ratio, 3),
         "volume_mm3": round(vol_mm3, 2),
         "metal": p["metal"],
