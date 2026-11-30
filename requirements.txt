@@ -1,0 +1,6 @@
+numpy
+trimesh
+requests
+rtree
+manifold3d   # boolean union -> exact volume/weight
+embreex      # optional: ~100x faster ray casting
