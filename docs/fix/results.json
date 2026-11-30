@@ -1,0 +1,96 @@
+{
+  "request": "size 4, 2 ct, knife-edge half-round band in silver, as thin as possible",
+  "model": "anthropic:claude-opus-5-5",
+  "rounds": [
+    {
+      "round": 1,
+      "params": {
+        "us_size": 4.0,
+        "band_width_mm": 2.2,
+        "band_thickness_mm": 2.0,
+        "profile": "half_round",
+        "stone_ct": 2.0,
+        "prong_count": 6,
+        "prong_diameter_mm": 1.0,
+        "head_height_mm": 4.0,
+        "metal": "silver"
+      },
+      "note": "This first draft is a slim size 4 half-round silver band, 2.2 mm wide and 2.0 mm thick, holding your 2 ct round stone in six 1.0 mm prongs. Half-round is the closest available profile to a knife edge, but its edges are only 25% of the band thickness (about 0.5 mm here), and silver is soft while an 8 mm, 2 ct stone puts a lot of leverage on the shank. Both limit how thin we can go, so we may need to adjust after the casting check. That check hasn't been run yet, so I can't yet call this the thinnest castable version. A flat or comfort profile, or a stiffer metal like 14k gold or platinum, would likely let the band be a bit thinner, but I've kept to the half-round silver you asked for.",
+      "issues": [
+        {
+          "level": "fail",
+          "text": "Thinnest band wall is 0.50 mm at the band's edges, where a half_round wall is 25% of band_thickness_mm. The minimum is 0.7 mm, because metal this thin won't fill the mould; the thin metal is a narrow lip right at the edge, which is where casting fills last. With this profile, band_thickness_mm must be at least 2.80 mm; or use a profile with thicker edges."
+        },
+        {
+          "level": "fail",
+          "text": "Head is too heavy for the shank: stone diameter / (band width x structural wall) = 8.19 / (2.20 x 0.91) = 4.10, limit 3.2. The shank will bend under the stone. Make band width x wall at least 2.56 mm^2 (e.g. 2.20 wide needs a 1.16 mm structural wall)."
+        }
+      ],
+      "metrics": {
+        "inner_diameter_mm": 14.881,
+        "stone_diameter_mm": 8.189,
+        "pavilion_depth_mm": 3.521,
+        "finger_clearance_mm": 2.479,
+        "min_wall_mm": 0.5,
+        "structural_wall_mm": 0.907,
+        "profile_min_wall_mm": 0.5,
+        "abs_min_ray_wall_mm": 0.506,
+        "median_wall_mm": 2.196,
+        "head_ratio": 4.104,
+        "volume_mm3": 229.92,
+        "metal": "silver",
+        "weight_g": 2.38,
+        "watertight": true,
+        "boolean_union": true,
+        "vertices": 13828,
+        "faces": 27680,
+        "red_vertex_fraction": 0.056
+      },
+      "passed": false,
+      "mesh": "round_1.json"
+    },
+    {
+      "round": 2,
+      "params": {
+        "us_size": 4.0,
+        "band_width_mm": 2.2,
+        "band_thickness_mm": 2.8,
+        "profile": "half_round",
+        "stone_ct": 2.0,
+        "prong_count": 6,
+        "prong_diameter_mm": 1.0,
+        "head_height_mm": 4.0,
+        "metal": "silver"
+      },
+      "note": "I increased the band thickness from 2.0 mm to 2.8 mm. A half-round band's edges are only 25% of its thickness, and metal thinner than 0.7 mm won't fill the mould at those edges, so 2.8 mm is the thinnest this profile can be cast. The extra metal also stiffens the shank so it can carry the 8.2 mm-wide 2 ct stone without bending. Everything else, including the 2.2 mm width and six-prong head, is unchanged. If thinness matters most, a comfort or flat profile keeps much thicker edges and could get the edges to fill at roughly 1.1 mm thickness, though the 2 ct stone would still need enough shank strength. I haven't applied that change.",
+      "issues": [
+        {
+          "level": "warn",
+          "text": "Thinnest band wall is 0.70 mm at the band's edges, where a half_round wall is 25% of band_thickness_mm. 1.0 mm or more is recommended for durability (band_thickness_mm >= 4.00 with this profile). It can still be cast."
+        }
+      ],
+      "metrics": {
+        "inner_diameter_mm": 14.881,
+        "stone_diameter_mm": 8.189,
+        "pavilion_depth_mm": 3.521,
+        "finger_clearance_mm": 3.279,
+        "min_wall_mm": 0.7,
+        "structural_wall_mm": 1.226,
+        "profile_min_wall_mm": 0.7,
+        "abs_min_ray_wall_mm": 0.719,
+        "median_wall_mm": 2.187,
+        "head_ratio": 3.036,
+        "volume_mm3": 318.26,
+        "metal": "silver",
+        "weight_g": 3.3,
+        "watertight": true,
+        "boolean_union": true,
+        "vertices": 13920,
+        "faces": 27864,
+        "red_vertex_fraction": 0.0013
+      },
+      "passed": true,
+      "mesh": "round_2.json"
+    }
+  ]
+}

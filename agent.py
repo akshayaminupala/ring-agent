@@ -9,7 +9,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -18,6 +17,9 @@ import requests
 from checker import check
 
 MAX_ROUNDS = 6
+MINIMIZE_ROUNDS = 8
+MINIMIZE_MSG = ("This design passes. The customer wants it as delicate and minimal as possible. "
+                "Reduce metal weight and visible thickness further while staying castable.")
 RUN_DIR = Path(__file__).parent / "run"
 
 
@@ -148,6 +150,15 @@ class FakeModel:
                     "profile": "flat", "stone_ct": 1.5, "prong_count": 6,
                     "prong_diameter_mm": 0.9, "head_height_mm": 4.0, "metal": "18k_white"},
          "note": "Switched to a flat profile and thickened the wall and prongs to clear every limit."},
+        # only reached in --minimize: one lighter design that passes, then one too thin
+        {"params": {"us_size": 6, "band_width_mm": 1.8, "band_thickness_mm": 1.4,
+                    "profile": "flat", "stone_ct": 1.5, "prong_count": 4,
+                    "prong_diameter_mm": 0.85, "head_height_mm": 4.0, "metal": "18k_white"},
+         "note": "Narrower, thinner band and four prongs instead of six."},
+        {"params": {"us_size": 6, "band_width_mm": 1.6, "band_thickness_mm": 1.1,
+                    "profile": "flat", "stone_ct": 1.5, "prong_count": 4,
+                    "prong_diameter_mm": 0.8, "head_height_mm": 4.0, "metal": "18k_white"},
+         "note": "Pushed the band thinner still."},
     ]
 
     def __init__(self):
@@ -181,7 +192,7 @@ def parse_reply(text: str) -> dict:
         return json.loads(m.group(0))
 
 
-def feedback_message(result: dict, round_no: int) -> str:
+def feedback_message(result: dict, round_no: int, ask: str = "Revise the design.") -> str:
     lines = [f"Casting check for round {round_no}: {'PASS' if result['passed'] else 'FAIL'}."]
     for i in result["issues"]:
         lines.append(f"- [{i['level'].upper()}] {i['text']}")
@@ -193,7 +204,7 @@ def feedback_message(result: dict, round_no: int) -> str:
             f"finger clearance {m['finger_clearance_mm']} mm, head ratio {m['head_ratio']}, "
             f"weight {m['weight_g']} g."
         )
-    lines.append("Revise the design. Reply with only the JSON object.")
+    lines.append(f"{ask} Reply with only the JSON object.")
     return "\n".join(lines)
 
 
@@ -214,17 +225,29 @@ def print_round(rec: dict):
         print(f"  [{i['level']}] {i['text']}")
 
 
-def run(request: str, dry_run: bool = False) -> dict:
+def clear_outputs(out_dir: Path):
+    # only remove files this script writes, in case --out points somewhere important
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for f in [out_dir / "results.json", *out_dir.glob("round_*.json")]:
+        f.unlink(missing_ok=True)
+
+
+def run(request: str, dry_run: bool = False, minimize: bool = False,
+        out_dir: Path = RUN_DIR) -> dict:
     client = pick_client(dry_run)
-    if RUN_DIR.exists():
-        shutil.rmtree(RUN_DIR)
-    RUN_DIR.mkdir()
+    clear_outputs(out_dir)
+    max_rounds = MINIMIZE_ROUNDS if minimize else MAX_ROUNDS
 
-    results = {"request": request, "model": client.name, "rounds": []}
+    results = {"request": request, "model": client.name, "minimize": minimize,
+               "best_round": None, "rounds": []}
     messages = [{"role": "user", "content": f"Customer request: {request}"}]
-    print(f"Request: {request}\nModel  : {client.name}")
+    print(f"Request: {request}\nModel  : {client.name}" + ("\nMode   : minimize" if minimize else ""))
 
-    for round_no in range(1, MAX_ROUNDS + 1):
+    best = None   # lightest passing round so far
+    strikes = 0   # failed attempts in a row to beat it
+    stop_reason = f"hit the {max_rounds}-round limit"
+
+    for round_no in range(1, max_rounds + 1):
         text, assistant_content = client(messages)
         messages.append({"role": "assistant", "content": assistant_content})
 
@@ -240,22 +263,58 @@ def run(request: str, dry_run: bool = False) -> dict:
         mesh_file = None
         if result["mesh"] is not None:
             mesh_file = f"round_{round_no}.json"
-            (RUN_DIR / mesh_file).write_text(json.dumps(result["mesh"], separators=(",", ":")))
+            (out_dir / mesh_file).write_text(json.dumps(result["mesh"], separators=(",", ":")))
 
         rec = {"round": round_no, "params": result["params"] or params, "note": note,
                "issues": result["issues"], "metrics": result["metrics"],
-               "passed": result["passed"], "mesh": mesh_file}
+               "passed": result["passed"], "mesh": mesh_file, "best": False}
         results["rounds"].append(rec)
-        (RUN_DIR / "results.json").write_text(json.dumps(results, indent=2))
+
+        # Did this round beat the lightest passing design? Before anything has
+        # passed we're just fixing problems, so misses don't count as strikes.
+        weight = result["metrics"].get("weight_g")
+        prev_best = best
+        if result["passed"] and (best is None or weight < best["metrics"]["weight_g"] - 0.005):
+            best, strikes = rec, 0
+        elif best is not None:
+            strikes += 1
+        for r in results["rounds"]:
+            r["best"] = r is best
+        results["best_round"] = best["round"] if best else None
+
+        (out_dir / "results.json").write_text(json.dumps(results, indent=2))
         print_round(rec)
 
-        if result["passed"]:
-            print(f"\nCastable after {round_no} round(s). Output in {RUN_DIR}/")
+        if best is not None and not minimize:
+            stop_reason = "passed"
             break
-        messages.append({"role": "user", "content": feedback_message(result, round_no)})
-    else:
-        print(f"\nStopped after {MAX_ROUNDS} rounds without a castable design.")
+        if strikes >= 2:
+            stop_reason = "2 attempts in a row didn't produce a lighter passing design"
+            break
+        if round_no == max_rounds:
+            break
 
+        if not result["passed"]:
+            ask = "Revise the design."
+        else:
+            ask = MINIMIZE_MSG
+            if rec is not best:
+                ask = (f"That passes but isn't lighter than the best so far "
+                       f"(round {prev_best['round']}, {prev_best['metrics']['weight_g']} g). {ask}")
+        messages.append({"role": "user", "content": feedback_message(result, round_no, ask)})
+
+    if best:
+        print(f"\nStopped: {stop_reason}. Best: round {best['round']}, "
+              f"{best['metrics']['weight_g']} g. Output in {out_dir}/")
+    else:
+        print(f"\nStopped after {round_no} rounds without a castable design.")
+
+    if minimize:
+        print("\nround  weight_g  thinnest_wall_mm  result")
+        for r in results["rounds"]:
+            m = r["metrics"]
+            print(f"{r['round']:>5}  {m.get('weight_g', '-'):>8}  {m.get('min_wall_mm', '-'):>16}  "
+                  f"{'PASS' if r['passed'] else 'FAIL'}{'  <- best' if r['best'] else ''}")
     return results
 
 
@@ -263,8 +322,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("request", help="customer request in plain English")
     ap.add_argument("--dry-run", action="store_true", help="use a scripted fake model (no API)")
+    ap.add_argument("--minimize", action="store_true",
+                    help="after a design passes, keep asking for a lighter one")
+    ap.add_argument("--out", type=Path, default=RUN_DIR, help="output folder (default: run/)")
     args = ap.parse_args()
-    run(args.request, dry_run=args.dry_run)
+    run(args.request, dry_run=args.dry_run, minimize=args.minimize, out_dir=args.out)
 
 
 if __name__ == "__main__":
